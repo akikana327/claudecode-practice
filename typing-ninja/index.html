@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>タイピング忍者</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0a0a1a;
+    color: #fff;
+    font-family: 'Segoe UI', sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    user-select: none;
+  }
+
+  #game-area {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  /* 背景の星 */
+  #stars {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(1px 1px at 10% 15%, #fff 0%, transparent 100%),
+      radial-gradient(1px 1px at 30% 55%, #aaf 0%, transparent 100%),
+      radial-gradient(1px 1px at 50% 25%, #fff 0%, transparent 100%),
+      radial-gradient(1px 1px at 70% 70%, #ffa 0%, transparent 100%),
+      radial-gradient(1px 1px at 90% 40%, #fff 0%, transparent 100%),
+      radial-gradient(1px 1px at 20% 80%, #aff 0%, transparent 100%),
+      radial-gradient(1px 1px at 60% 10%, #fff 0%, transparent 100%),
+      radial-gradient(1px 1px at 80% 90%, #faf 0%, transparent 100%);
+    pointer-events: none;
+  }
+
+  /* HUD */
+  #hud {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 24px;
+    background: rgba(0,0,0,0.5);
+    border-bottom: 1px solid #333;
+    z-index: 10;
+  }
+
+  #hud .block { text-align: center; }
+  #hud .label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 1px; }
+  #hud .value { font-size: 24px; font-weight: bold; }
+
+  #score-val { color: #ffd700; }
+  #level-val { color: #00e5ff; }
+  #combo-val { color: #ff6b9d; }
+
+  #lives { display: flex; gap: 6px; }
+  .life { font-size: 20px; filter: drop-shadow(0 0 4px #f44); }
+  .life.lost { opacity: 0.2; filter: none; }
+
+  /* 落下する単語 */
+  .word-block {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    cursor: default;
+  }
+
+  .word-jp {
+    font-size: 22px;
+    font-weight: bold;
+    text-shadow: 0 0 10px currentColor;
+    letter-spacing: 2px;
+  }
+
+  .word-romaji {
+    font-size: 13px;
+    color: #888;
+    letter-spacing: 1px;
+  }
+
+  .word-romaji .typed { color: #4eff91; }
+  .word-romaji .remaining { color: #888; }
+
+  .word-block.targeted .word-jp { filter: brightness(1.5); }
+  .word-block.targeted .word-romaji .remaining { color: #fff; }
+
+  /* 爆発エフェクト */
+  @keyframes explode {
+    0%   { transform: scale(1); opacity: 1; }
+    50%  { transform: scale(1.8); opacity: 0.8; }
+    100% { transform: scale(0); opacity: 0; }
+  }
+  .word-block.exploding { animation: explode 0.3s ease-out forwards; }
+
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    20%      { transform: translateX(-8px); }
+    40%      { transform: translateX(8px); }
+    60%      { transform: translateX(-5px); }
+    80%      { transform: translateX(5px); }
+  }
+  .word-block.wrong { animation: shake 0.3s ease; }
+
+  /* パーティクル */
+  .particle {
+    position: absolute;
+    pointer-events: none;
+    border-radius: 50%;
+    animation: particle-fly 0.6s ease-out forwards;
+  }
+  @keyframes particle-fly {
+    0%   { transform: translate(0,0) scale(1); opacity: 1; }
+    100% { transform: translate(var(--dx), var(--dy)) scale(0); opacity: 0; }
+  }
+
+  /* 入力エリア */
+  #input-area {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    padding: 16px 24px;
+    background: rgba(0,0,0,0.7);
+    border-top: 1px solid #333;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    z-index: 10;
+  }
+
+  #ninja-icon { font-size: 32px; }
+
+  #type-input {
+    flex: 1;
+    background: rgba(255,255,255,0.07);
+    border: 1px solid #444;
+    border-radius: 8px;
+    padding: 10px 16px;
+    color: #fff;
+    font-size: 20px;
+    letter-spacing: 2px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  #type-input:focus { border-color: #00e5ff; box-shadow: 0 0 12px rgba(0,229,255,0.2); }
+  #type-input.success { border-color: #4eff91; box-shadow: 0 0 12px rgba(78,255,145,0.3); }
+  #type-input.error { border-color: #ff4466; box-shadow: 0 0 12px rgba(255,68,102,0.3); }
+
+  #hint { font-size: 13px; color: #555; min-width: 120px; }
+
+  /* スクリーン共通 */
+  .screen {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    background: rgba(10,10,26,0.95);
+    z-index: 100;
+  }
+
+  .screen h1 { font-size: 48px; text-shadow: 0 0 20px currentColor; }
+  .screen p  { font-size: 16px; color: #888; text-align: center; line-height: 1.8; }
+
+  .btn {
+    padding: 12px 40px;
+    border: none;
+    border-radius: 8px;
+    font-size: 18px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: transform 0.1s, box-shadow 0.1s;
+  }
+  .btn:hover { transform: scale(1.05); }
+  .btn-primary { background: #00e5ff; color: #0a0a1a; }
+  .btn-secondary { background: #333; color: #fff; }
+
+  #start-screen h1 { color: #00e5ff; }
+
+  #gameover-screen h1 { color: #ff4466; }
+  #final-score { font-size: 36px; color: #ffd700; font-weight: bold; }
+
+  #highscore-list {
+    list-style: none;
+    text-align: center;
+    font-size: 14px;
+    color: #aaa;
+    line-height: 2;
+  }
+  #highscore-list li:first-child { color: #ffd700; font-weight: bold; }
+
+  /* レベルアップバナー */
+  #levelup-banner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: 48px;
+    font-weight: bold;
+    color: #00e5ff;
+    text-shadow: 0 0 30px #00e5ff;
+    pointer-events: none;
+    z-index: 50;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  /* ダメージフラッシュ */
+  #damage-flash {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 5;
+    opacity: 0;
+    background: rgba(255,50,50,0.3);
+    transition: opacity 0.1s;
+  }
+</style>
+</head>
+<body>
+<div id="game-area">
+  <div id="stars"></div>
+  <div id="damage-flash"></div>
+  <div id="levelup-banner">LEVEL UP!</div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="block">
+      <div class="label">スコア</div>
+      <div class="value" id="score-val">0</div>
+    </div>
+    <div class="block">
+      <div class="label">レベル</div>
+      <div class="value" id="level-val">1</div>
+    </div>
+    <div class="block">
+      <div class="label">コンボ</div>
+      <div class="value" id="combo-val">×0</div>
+    </div>
+    <div class="block">
+      <div class="label">ライフ</div>
+      <div id="lives"></div>
+    </div>
+  </div>
+
+  <!-- 入力エリア -->
+  <div id="input-area">
+    <div id="ninja-icon">🥷</div>
+    <input type="text" id="type-input" placeholder="ローマ字でタイプ..." autocomplete="off" autocorrect="off" spellcheck="false">
+    <div id="hint"></div>
+  </div>
+
+  <!-- スタート画面 -->
+  <div class="screen" id="start-screen">
+    <h1>🥷 タイピング忍者</h1>
+    <p>落ちてくる単語をローマ字でタイプして撃墜！<br>単語が地面に落ちるとライフを失う。<br>コンボを続けるとスコアボーナス！</p>
+    <button class="btn btn-primary" onclick="startGame()">ゲームスタート</button>
+    <div id="start-highscores"></div>
+  </div>
+
+  <!-- ゲームオーバー画面 -->
+  <div class="screen" id="gameover-screen" style="display:none">
+    <h1>ゲームオーバー</h1>
+    <div id="final-score">0点</div>
+    <p id="final-level"></p>
+    <div>
+      <p style="color:#666;font-size:12px;margin-bottom:8px">ハイスコア TOP5</p>
+      <ul id="highscore-list"></ul>
+    </div>
+    <div style="display:flex;gap:12px">
+      <button class="btn btn-primary" onclick="startGame()">もう一度</button>
+      <button class="btn btn-secondary" onclick="showStart()">タイトルへ</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── 単語リスト (日本語 / ローマ字) ───────────────────────────────
+const WORDS = [
+  // 簡単
+  { jp: 'ねこ',     ro: 'neko',      meaning: '猫' },
+  { jp: 'いぬ',     ro: 'inu',       meaning: '犬' },
+  { jp: 'さかな',   ro: 'sakana',    meaning: '魚' },
+  { jp: 'そら',     ro: 'sora',      meaning: '空' },
+  { jp: 'はな',     ro: 'hana',      meaning: '花' },
+  { jp: 'つき',     ro: 'tsuki',     meaning: '月' },
+  { jp: 'ほし',     ro: 'hoshi',     meaning: '星' },
+  { jp: 'やま',     ro: 'yama',      meaning: '山' },
+  { jp: 'かわ',     ro: 'kawa',      meaning: '川' },
+  { jp: 'うみ',     ro: 'umi',       meaning: '海' },
+  { jp: 'しろ',     ro: 'shiro',     meaning: '城' },
+  { jp: 'あか',     ro: 'aka',       meaning: '赤' },
+  { jp: 'あお',     ro: 'ao',        meaning: '青' },
+  // 中級
+  { jp: 'さくら',   ro: 'sakura',    meaning: '桜' },
+  { jp: 'にんじゃ', ro: 'ninja',     meaning: '忍者' },
+  { jp: 'かたな',   ro: 'katana',    meaning: '刀' },
+  { jp: 'さむらい', ro: 'samurai',   meaning: '侍' },
+  { jp: 'まつり',   ro: 'matsuri',   meaning: '祭り' },
+  { jp: 'たいふう', ro: 'taifuu',    meaning: '台風' },
+  { jp: 'かみなり', ro: 'kaminari',  meaning: '雷' },
+  { jp: 'こおり',   ro: 'koori',     meaning: '氷' },
+  { jp: 'しんかんせん', ro: 'shinkansen', meaning: '新幹線' },
+  { jp: 'たこやき', ro: 'takoyaki',  meaning: 'たこ焼き' },
+  { jp: 'すしめし', ro: 'sushimeshi',meaning: '寿司飯' },
+  // 上級
+  { jp: 'とうきょう', ro: 'tokyo',   meaning: '東京' },
+  { jp: 'おおさか',  ro: 'osaka',    meaning: '大阪' },
+  { jp: 'ふじさん',  ro: 'fujisan',  meaning: '富士山' },
+  { jp: 'てんぷら',  ro: 'tenpura',  meaning: '天ぷら' },
+  { jp: 'かぶきちょう', ro: 'kabukicho', meaning: '歌舞伎町' },
+  { jp: 'あきはばら', ro: 'akihabara', meaning: '秋葉原' },
+];
+
+// ─── ゲーム状態 ───────────────────────────────────────────────────
+const MAX_LIVES = 3;
+const HUD_HEIGHT = 60;
+const INPUT_HEIGHT = 72;
+
+let state = {
+  running: false,
+  score: 0,
+  level: 1,
+  combo: 0,
+  lives: MAX_LIVES,
+  words: [],          // 画面上の単語オブジェクト
+  spawnTimer: null,
+  animFrame: null,
+  lastTime: 0,
+  wordCount: 0,       // このレベルで倒した数
+  wordsToLevelUp: 8,
+};
+
+// ─── DOM ─────────────────────────────────────────────────────────
+const gameArea    = document.getElementById('game-area');
+const scoreEl     = document.getElementById('score-val');
+const levelEl     = document.getElementById('level-val');
+const comboEl     = document.getElementById('combo-val');
+const livesEl     = document.getElementById('lives');
+const inputEl     = document.getElementById('type-input');
+const hintEl      = document.getElementById('hint');
+const startScreen = document.getElementById('start-screen');
+const gameoverScreen = document.getElementById('gameover-screen');
+const banner      = document.getElementById('levelup-banner');
+const flash       = document.getElementById('damage-flash');
+
+// ─── ハイスコア ───────────────────────────────────────────────────
+function getHighScores() {
+  try { return JSON.parse(localStorage.getItem('ninja_scores') || '[]'); }
+  catch { return []; }
+}
+function saveHighScore(score, level) {
+  const scores = getHighScores();
+  scores.push({ score, level, date: new Date().toLocaleDateString('ja-JP') });
+  scores.sort((a, b) => b.score - a.score);
+  scores.splice(5);
+  localStorage.setItem('ninja_scores', JSON.stringify(scores));
+  return scores;
+}
+
+function renderHighScores(containerId) {
+  const scores = getHighScores();
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  if (scores.length === 0) { el.innerHTML = ''; return; }
+  el.innerHTML = scores.map((s, i) =>
+    `<li>${['🥇','🥈','🥉','4.','5.'][i]} ${s.score.toLocaleString()}点 (Lv.${s.level}) — ${s.date}</li>`
+  ).join('');
+}
+
+// ─── UI更新 ───────────────────────────────────────────────────────
+function updateHUD() {
+  scoreEl.textContent = state.score.toLocaleString();
+  levelEl.textContent = state.level;
+  comboEl.textContent = '×' + state.combo;
+
+  livesEl.innerHTML = Array.from({length: MAX_LIVES}, (_, i) =>
+    `<span class="life${i >= state.lives ? ' lost' : ''}">❤️</span>`
+  ).join('');
+}
+
+// ─── 単語ブロック生成 ─────────────────────────────────────────────
+function getSpawnInterval() {
+  return Math.max(800, 3000 - (state.level - 1) * 250);
+}
+function getFallSpeed() {
+  return 30 + (state.level - 1) * 10; // px/sec
+}
+function getWordPool() {
+  if (state.level <= 2) return WORDS.slice(0, 13);
+  if (state.level <= 4) return WORDS.slice(0, 24);
+  return WORDS;
+}
+
+function spawnWord() {
+  if (!state.running) return;
+  const pool = getWordPool();
+  // 画面に既にある単語と重複しないように
+  const active = state.words.map(w => w.data.ro);
+  const available = pool.filter(w => !active.includes(w.ro));
+  if (available.length === 0) return;
+
+  const data = available[Math.floor(Math.random() * available.length)];
+
+  const el = document.createElement('div');
+  el.className = 'word-block';
+
+  const gameWidth = window.innerWidth;
+  const x = 40 + Math.random() * (gameWidth - 160);
+  el.style.left = x + 'px';
+  el.style.top  = HUD_HEIGHT + 'px';
+  el.style.color = randomColor();
+
+  el.innerHTML = `
+    <div class="word-jp">${data.jp}</div>
+    <div class="word-romaji"><span class="typed"></span><span class="remaining">${data.ro}</span></div>
+  `;
+  gameArea.appendChild(el);
+
+  state.words.push({
+    el,
+    data,
+    y: HUD_HEIGHT,
+    typed: '',
+    x,
+  });
+
+  scheduleNextSpawn();
+}
+
+function scheduleNextSpawn() {
+  clearTimeout(state.spawnTimer);
+  state.spawnTimer = setTimeout(spawnWord, getSpawnInterval());
+}
+
+function randomColor() {
+  const colors = ['#ff6b9d','#00e5ff','#ffd700','#4eff91','#ff9f43','#a29bfe','#fd79a8'];
+  return colors[Math.floor(Math.random() * colors.length)];
+}
+
+// ─── ゲームループ ─────────────────────────────────────────────────
+function gameLoop(timestamp) {
+  if (!state.running) return;
+  const dt = Math.min((timestamp - state.lastTime) / 1000, 0.1);
+  state.lastTime = timestamp;
+
+  const bottomLimit = window.innerHeight - INPUT_HEIGHT;
+
+  for (let i = state.words.length - 1; i >= 0; i--) {
+    const w = state.words[i];
+    w.y += getFallSpeed() * dt;
+    w.el.style.top = w.y + 'px';
+
+    if (w.y + 60 >= bottomLimit) {
+      // 地面に落ちた
+      removeWordEl(w.el);
+      state.words.splice(i, 1);
+      loseLife();
+    }
+  }
+
+  state.animFrame = requestAnimationFrame(gameLoop);
+}
+
+function removeWordEl(el) {
+  if (el.parentNode) el.parentNode.removeChild(el);
+}
+
+// ─── タイピング処理 ───────────────────────────────────────────────
+inputEl.addEventListener('input', handleInput);
+
+function handleInput() {
+  if (!state.running) return;
+  const typed = inputEl.value.toLowerCase().replace(/\s/g, '');
+
+  // 対象単語を探す: 入力がプレフィックスと一致するもの
+  let target = null;
+  for (const w of state.words) {
+    if (w.data.ro.startsWith(typed) && typed.length > 0) {
+      target = w;
+      break;
+    }
+  }
+
+  // ハイライト更新
+  state.words.forEach(w => {
+    w.el.classList.remove('targeted');
+    const typedSpan = w.el.querySelector('.typed');
+    const remainingSpan = w.el.querySelector('.remaining');
+    typedSpan.textContent = '';
+    remainingSpan.textContent = w.data.ro;
+  });
+
+  if (!target) {
+    if (typed.length > 0) {
+      // ミスタイプ
+      flashInput('error');
+      setTimeout(() => inputEl.value = '', 200);
+    }
+    hintEl.textContent = '';
+    return;
+  }
+
+  target.el.classList.add('targeted');
+  const typedSpan = target.el.querySelector('.typed');
+  const remainingSpan = target.el.querySelector('.remaining');
+  typedSpan.textContent = typed;
+  remainingSpan.textContent = target.data.ro.slice(typed.length);
+  hintEl.textContent = target.data.meaning;
+
+  if (typed === target.data.ro) {
+    // 単語クリア！
+    destroyWord(target);
+    inputEl.value = '';
+    hintEl.textContent = '';
+    flashInput('success');
+  }
+}
+
+function destroyWord(w) {
+  state.words = state.words.filter(x => x !== w);
+
+  // スコア計算
+  state.combo++;
+  const comboBonus = Math.floor(state.combo / 3);
+  const baseScore = w.data.ro.length * 10 * state.level;
+  const bonus = baseScore * comboBonus;
+  const total = baseScore + bonus;
+  state.score += total;
+  state.wordCount++;
+
+  updateHUD();
+
+  // 爆発
+  w.el.classList.add('exploding');
+  spawnParticles(w.x + 40, w.y + 20, w.el.style.color);
+  setTimeout(() => removeWordEl(w.el), 300);
+
+  // スコアポップアップ
+  showScorePopup(w.x, w.y, total, state.combo);
+
+  // レベルアップ判定
+  if (state.wordCount >= state.wordsToLevelUp) {
+    levelUp();
+  }
+}
+
+function showScorePopup(x, y, score, combo) {
+  const el = document.createElement('div');
+  el.style.cssText = `
+    position:absolute; left:${x}px; top:${y - 10}px;
+    color:#ffd700; font-size:${14 + Math.min(combo, 6) * 2}px;
+    font-weight:bold; pointer-events:none; z-index:30;
+    text-shadow: 0 0 8px #ffd700;
+    animation: popup 0.8s ease-out forwards;
+  `;
+  el.textContent = combo >= 3 ? `+${score} ×${combo}COMBO!` : `+${score}`;
+  gameArea.appendChild(el);
+
+  const style = document.createElement('style');
+  style.textContent = `@keyframes popup {
+    0%   { transform:translateY(0) scale(1); opacity:1; }
+    100% { transform:translateY(-60px) scale(0.8); opacity:0; }
+  }`;
+  document.head.appendChild(style);
+  setTimeout(() => { el.remove(); style.remove(); }, 800);
+}
+
+function spawnParticles(x, y, color) {
+  for (let i = 0; i < 10; i++) {
+    const p = document.createElement('div');
+    const angle = (Math.PI * 2 / 10) * i;
+    const dist = 40 + Math.random() * 40;
+    const dx = Math.cos(angle) * dist;
+    const dy = Math.sin(angle) * dist;
+    p.className = 'particle';
+    p.style.cssText = `
+      left:${x}px; top:${y}px;
+      width:${4 + Math.random() * 4}px;
+      height:${4 + Math.random() * 4}px;
+      background:${color};
+      --dx:${dx}px; --dy:${dy}px;
+    `;
+    gameArea.appendChild(p);
+    setTimeout(() => p.remove(), 600);
+  }
+}
+
+function flashInput(type) {
+  inputEl.classList.remove('success', 'error');
+  inputEl.classList.add(type);
+  setTimeout(() => inputEl.classList.remove(type), 300);
+}
+
+// ─── ライフ・ダメージ ─────────────────────────────────────────────
+function loseLife() {
+  state.combo = 0;
+  state.lives--;
+  updateHUD();
+  damageFlash();
+  if (state.lives <= 0) {
+    gameOver();
+  }
+}
+
+function damageFlash() {
+  flash.style.opacity = '1';
+  setTimeout(() => { flash.style.opacity = '0'; }, 200);
+}
+
+// ─── レベルアップ ─────────────────────────────────────────────────
+function levelUp() {
+  state.level++;
+  state.wordCount = 0;
+  state.wordsToLevelUp = Math.min(8 + state.level * 2, 20);
+  updateHUD();
+  showLevelUpBanner();
+}
+
+function showLevelUpBanner() {
+  banner.textContent = `LEVEL ${state.level}!`;
+  banner.style.opacity = '1';
+  setTimeout(() => { banner.style.opacity = '0'; }, 1500);
+}
+
+// ─── ゲーム制御 ───────────────────────────────────────────────────
+function startGame() {
+  // リセット
+  state.words.forEach(w => removeWordEl(w.el));
+  state.words = [];
+  state.score = 0;
+  state.level = 1;
+  state.combo = 0;
+  state.lives = MAX_LIVES;
+  state.wordCount = 0;
+  state.wordsToLevelUp = 8;
+  state.running = true;
+
+  startScreen.style.display = 'none';
+  gameoverScreen.style.display = 'none';
+
+  updateHUD();
+  inputEl.value = '';
+  inputEl.focus();
+
+  state.lastTime = performance.now();
+  state.animFrame = requestAnimationFrame(gameLoop);
+  spawnWord();
+}
+
+function gameOver() {
+  state.running = false;
+  clearTimeout(state.spawnTimer);
+  cancelAnimationFrame(state.animFrame);
+
+  const scores = saveHighScore(state.score, state.level);
+
+  document.getElementById('final-score').textContent = state.score.toLocaleString() + '点';
+  document.getElementById('final-level').textContent = `レベル ${state.level} まで到達！`;
+
+  renderHighScores('highscore-list');
+  gameoverScreen.style.display = 'flex';
+}
+
+function showStart() {
+  state.running = false;
+  clearTimeout(state.spawnTimer);
+  cancelAnimationFrame(state.animFrame);
+  state.words.forEach(w => removeWordEl(w.el));
+  state.words = [];
+
+  gameoverScreen.style.display = 'none';
+  renderHighScores('start-highscores');
+  const el = document.getElementById('start-highscores');
+  if (el) {
+    const scores = getHighScores();
+    if (scores.length > 0) {
+      el.innerHTML = `<div style="margin-top:12px"><p style="color:#555;font-size:12px;margin-bottom:4px">ハイスコア</p><ul id="start-hs-list" class="highscore-list" style="margin:0"></ul></div>`;
+      renderHighScores('start-hs-list');
+    }
+  }
+  startScreen.style.display = 'flex';
+}
+
+// ─── 初期化 ───────────────────────────────────────────────────────
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.running) {
+    // ESCでポーズ的な動作は省略、タイトルへ
+  }
+});
+
+// スタート画面のハイスコア表示
+const startHsContainer = document.createElement('div');
+startHsContainer.id = 'start-highscores';
+document.getElementById('start-screen').appendChild(startHsContainer);
+showStart();
+</script>
+</body>
+</html>
